@@ -6,11 +6,14 @@ const camera = {
   stream: null,
   session: 0, // bumped to cancel whatever is still waiting (countdown, permission prompt, draw loop)
   deviceId: null,
+  facing: 'user',
   takes: [],
   picks: [], // indexes into takes, in the order they will fill the frame
   targets: [], // frame positions this session will fill
 };
 
+// Phones list every lens as its own camera, so there we flip between front and back instead.
+const TOUCH = matchMedia('(pointer: coarse)').matches;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const takesFor = (need) => (need <= 2 ? 4 : need <= 6 ? 8 : 10);
 const plural = (n) => `${n} ${n === 1 ? 'photo' : 'photos'}`;
@@ -64,15 +67,15 @@ async function startStream() {
       audio: false,
       video: {
         width: { ideal: 1920 }, height: { ideal: 1080 },
-        ...(camera.deviceId ? { deviceId: { exact: camera.deviceId } } : { facingMode: 'user' }),
+        ...(camera.deviceId ? { deviceId: { exact: camera.deviceId } } : { facingMode: camera.facing }),
       },
     });
     if (session !== camera.session) return stream.getTracks().forEach((t) => t.stop());
     camera.stream = stream;
     const track = stream.getVideoTracks()[0];
     const settings = track.getSettings();
-    camera.deviceId = settings.deviceId || null;
-    $('mirror').checked = settings.facingMode !== 'environment';
+    camera.deviceId = TOUCH ? null : settings.deviceId || null;
+    $('mirror').checked = (settings.facingMode || camera.facing) !== 'environment';
     track.addEventListener('ended', () => {
       if (session === camera.session) cameraFailed('The camera was disconnected. Reconnect it, then try again.');
     });
@@ -111,11 +114,13 @@ function grabFrame() {
 }
 
 // The viewfinder shows the chosen film and the exact crop of the frame.
-let liveTick = 0;
+let liveTick = 0, lastDraw = 0;
 function drawLive(session) {
   if (session !== camera.session) return;
   const v = camera.video, c = camera.view;
-  if (v.videoWidth) {
+  const t = performance.now();
+  if (v.videoWidth && t - lastDraw > 30) { // about 30 frames a second, to spare the battery
+    lastDraw = t;
     const ctx = c.getContext('2d', { willReadFrequently: true });
     const crop = cropRect({ source: { width: v.videoWidth, height: v.videoHeight }, zoom: 1, cx: 0.5, cy: 0.5 }, c.width, c.height);
     ctx.save();
@@ -216,6 +221,10 @@ $('cameraStop').addEventListener('click', () => {
 });
 $('retake').addEventListener('click', startStream);
 $('switchCamera').addEventListener('click', () => {
+  if (TOUCH) {
+    camera.facing = camera.facing === 'user' ? 'environment' : 'user';
+    return startStream();
+  }
   const ids = camera.inputs.map((d) => d.deviceId);
   camera.deviceId = ids[(ids.indexOf(camera.deviceId) + 1) % ids.length];
   startStream();
@@ -228,6 +237,19 @@ $('usePicks').addEventListener('click', () => {
   update();
 });
 $('cameraClose').addEventListener('click', () => camera.dialog.close());
+// iOS freezes the camera when you switch apps, which would leave black shots.
+let resumeCamera = false;
+document.addEventListener('visibilitychange', () => {
+  const { phase } = camera.dialog.dataset;
+  if (document.hidden && camera.dialog.open && (phase === 'live' || phase === 'shooting')) {
+    if (camera.takes.length) return pickPhase();
+    stopStream();
+    resumeCamera = true;
+  } else if (!document.hidden && resumeCamera) {
+    resumeCamera = false;
+    if (camera.dialog.open) startStream();
+  }
+});
 // Runs for every way out, Escape included, so the camera light never stays on.
 camera.dialog.addEventListener('close', () => {
   stopStream();

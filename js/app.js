@@ -1,7 +1,9 @@
 const $ = (id) => document.getElementById(id);
 const COUNTS = [1, 4, 6, 8];
 const MAX_SHOTS = 8;
-const MAX_SOURCE = 2400; // longest edge kept in memory per photo
+const PHONE = matchMedia('(max-width: 860px) and (orientation: portrait)'); // same condition as styles.css
+// Longest edge kept in memory per photo. iPhones cap total canvas memory, and prints need at most 1640.
+const MAX_SOURCE = matchMedia('(pointer: coarse)').matches ? 1800 : 2400;
 
 const pad2 = (n) => String(n).padStart(2, '0');
 const now = new Date();
@@ -21,6 +23,7 @@ const state = {
 };
 let fileTarget = -1; // slot the file picker was opened for, -1 = first empty ones
 let sourceId = 0;
+const gesture = { pinch: null }; // set by phone.js while two fingers are down
 
 const visibleShots = () => state.shots.slice(0, state.layout.count);
 
@@ -206,15 +209,16 @@ function update() {
 
   const filled = visibleShots().filter(Boolean).length;
   const spare = state.shots.slice(l.count).filter(Boolean).length;
-  let status = 'Ready to print';
+  let status = PHONE.matches ? 'Ready. Tap a photo to crop it' : 'Ready to print';
   if (!filled) status = l.count === 1 ? 'Add a photo to start' : `Add ${l.count} photos to start`;
   else if (filled < l.count) status = `${filled} of ${l.count} photos loaded`;
-  else if (spare) status = `Ready to print. ${spare} more kept for a bigger frame`;
+  else if (spare) status = `Ready. ${spare} more kept for a bigger frame`;
   $('status').textContent = status;
   $('repeat').hidden = !filled || filled === l.count;
   setOutputDisabled(!filled);
 
   const shot = state.shots[state.selected];
+  document.querySelector('.booth').classList.toggle('editing', !!shot);
   $('toolsControls').hidden = !shot;
   $('toolsHint').hidden = !!shot;
   $('toolsHint').textContent = filled
@@ -251,15 +255,16 @@ function bindSlot(b, i) {
     // On touch, an unselected photo must still let the page scroll; a tap selects it first.
     if (e.pointerType !== 'mouse' && state.selected !== i) return;
     select(i);
-    drag = { x: e.clientX, y: e.clientY };
+    if (drag) return; // second finger of a pinch
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
     b.setPointerCapture(e.pointerId);
   });
   b.addEventListener('pointermove', (e) => {
-    if (!drag || !state.shots[i]) return;
-    pan(e.clientX - drag.x, e.clientY - drag.y);
-    drag = { x: e.clientX, y: e.clientY };
+    if (drag?.id !== e.pointerId || !state.shots[i]) return;
+    if (!gesture.pinch) pan(e.clientX - drag.x, e.clientY - drag.y);
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
   });
-  for (const t of ['pointerup', 'pointercancel']) b.addEventListener(t, () => { drag = null; });
+  for (const t of ['pointerup', 'pointercancel']) b.addEventListener(t, (e) => { if (drag?.id === e.pointerId) drag = null; });
   b.addEventListener('wheel', (e) => {
     if (state.selected !== i || !state.shots[i]) return;
     e.preventDefault();
@@ -294,6 +299,7 @@ function swapWith(j) {
 }
 
 const tools = {
+  done: () => select(-1),
   earlier: () => swapWith(state.selected - 1),
   later: () => swapWith(state.selected + 1),
   replace: () => openPicker(state.selected),
@@ -365,14 +371,19 @@ async function addFiles(files, start = -1) {
 }
 
 function showError(text) {
-  $('error').textContent = text;
+  const span = document.createElement('span'), close = document.createElement('button');
+  span.textContent = text;
+  close.type = 'button';
+  close.textContent = 'Dismiss';
+  close.addEventListener('click', () => showError(''));
+  $('error').replaceChildren(...(text ? [span, close] : []));
   $('error').hidden = !text;
 }
 
 /* ---------- Output ---------- */
 
 function setOutputDisabled(off) {
-  for (const id of ['save', 'makeStory', 'toPrinter']) $(id).disabled = off;
+  for (const id of ['save', 'makeStory', 'toPrinter', 'openSheet']) $(id).disabled = off;
 }
 
 function downloadFile(blob, name) {
@@ -387,6 +398,7 @@ async function exportBlob() {
   const c = document.createElement('canvas');
   renderPrint(c, 1, false);
   const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+  c.width = c.height = 0; // Safari is slow to release canvas memory by itself
   if (!blob) throw new Error('export failed');
   return blob;
 }
@@ -408,16 +420,20 @@ async function withExport(action) {
 }
 
 let ejectTimer = 0;
-const save = () => withExport(async (blob) => {
-  downloadFile(blob, `instant-booth-${state.layout.count}-${Date.now()}.png`);
-
-  state.selected = -1;
+function playEject() {
   const paper = $('paper');
   paper.classList.remove('ejecting');
   void paper.offsetWidth; // restart the animation
   paper.classList.add('ejecting');
   clearTimeout(ejectTimer);
   ejectTimer = setTimeout(() => paper.classList.remove('ejecting'), 3300);
+}
+
+const save = () => withExport(async (blob) => {
+  downloadFile(blob, `instant-booth-${state.layout.count}-${Date.now()}.png`);
+
+  state.selected = -1;
+  playEject();
   return 'Print sent to your downloads';
 });
 
@@ -513,5 +529,6 @@ addEventListener('drop', (e) => {
 $('date').value = state.date;
 setGrain(state.film.grain);
 buildLayouts();
+PHONE.addEventListener('change', update);
 new ResizeObserver(fitPaper).observe($('dropArea'));
 update();

@@ -93,6 +93,7 @@ async function refreshStory() {
   story.file = new File([blob], `instant-booth-story-${Date.now()}.jpg`, { type: 'image/jpeg' });
   $('storySave').disabled = $('storyShare').disabled = false;
   $('storyShare').hidden = !navigator.canShare?.({ files: [story.file] });
+  $('storyNote').textContent = $('storyShare').hidden ? 'Sized 9:16 for Stories, Reels and TikTok.' : 'Share it, or pick Save Image to keep it in Photos.';
 }
 
 function openStory() {
