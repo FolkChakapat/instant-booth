@@ -83,9 +83,10 @@ async function refreshStory() {
   story.file = null;
   $('storySave').disabled = $('storyShare').disabled = true;
   const canvas = $('storyPreview');
-  drawStory(canvas);
-  const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.93));
+  await wait(30); // let the dialog or the tapped option appear first
   if (job !== story.job) return;
+  drawStory(canvas);
+  const blob = encodeCanvas(canvas, 'image/jpeg', 0.93);
   if (!blob) {
     $('storyError').textContent = "The story couldn't be made. Close some other tabs and try again.";
     return;

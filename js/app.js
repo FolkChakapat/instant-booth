@@ -394,10 +394,17 @@ function downloadFile(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 
+// canvas.toBlob waits for the browser to be idle, which can take seconds. This encodes right away.
+function encodeCanvas(canvas, type, quality) {
+  const [head, data] = canvas.toDataURL(type, quality).split(',');
+  if (!data || !head.includes(type)) return null; // out of memory gives an empty "data:,"
+  return new Blob([Uint8Array.from(atob(data), (ch) => ch.charCodeAt(0))], { type });
+}
+
 async function exportBlob() {
   const c = document.createElement('canvas');
   renderPrint(c, 1, false);
-  const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+  const blob = encodeCanvas(c, 'image/png');
   c.width = c.height = 0; // Safari is slow to release canvas memory by itself
   if (!blob) throw new Error('export failed');
   return blob;
