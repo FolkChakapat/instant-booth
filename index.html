@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instant Booth</title>
+<meta name="description" content="Turn 1, 4, 6 or 8 photos into an instant-film photo booth print.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='5' y='2' width='22' height='28' fill='%23fff' stroke='%23222'/><rect x='8' y='5' width='16' height='16' fill='%230f5a50'/></svg>">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main class="booth">
+
+  <section class="bay" aria-label="Your print">
+    <div class="chute" aria-hidden="true"></div>
+    <div class="drop-area" id="dropArea">
+      <div class="paper" id="paper">
+        <canvas id="preview" aria-hidden="true"></canvas>
+        <div id="slots"></div>
+      </div>
+    </div>
+    <div class="shot-tools" role="group" aria-label="Selected photo">
+      <p id="toolsHint"></p>
+      <div id="toolsControls" hidden>
+        <label class="zoom">Zoom <input type="range" id="zoom" min="1" max="4" step="0.01" value="1"></label>
+        <button type="button" data-tool="earlier" aria-label="Move one place back" title="Move one place back">←</button>
+        <button type="button" data-tool="later" aria-label="Move one place forward" title="Move one place forward">→</button>
+        <button type="button" data-tool="rotate">Rotate</button>
+        <button type="button" data-tool="replace">Replace</button>
+        <button type="button" data-tool="remove">Remove</button>
+      </div>
+    </div>
+  </section>
+
+  <form class="machine" onsubmit="return false">
+    <header>
+      <h1>Instant Booth</h1>
+      <p class="display" id="status" role="status"></p>
+    </header>
+
+    <div class="panel">
+      <fieldset>
+        <legend>Photos</legend>
+        <div class="counts" id="counts"></div>
+        <div class="row">
+          <button type="button" class="solid" id="addPhotos">Choose photos</button>
+          <button type="button" class="solid" id="useCamera">Use camera</button>
+        </div>
+        <button type="button" id="repeat" hidden>Repeat to fill</button>
+        <input type="file" id="file" accept="image/*" multiple hidden>
+        <p class="error" id="error" role="alert" hidden></p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Frame</legend>
+        <div class="layouts" id="layouts"></div>
+        <div class="papers" id="papers"></div>
+        <label class="field">Caption
+          <input type="text" id="caption" maxlength="60" placeholder="Write on the border" autocomplete="off">
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Film</legend>
+        <div class="films" id="films"></div>
+        <label class="slider">Strength <input type="range" id="strength" min="0" max="100" value="100"><output for="strength">100</output></label>
+        <label class="slider">Grain <input type="range" id="grain" min="0" max="100"><output for="grain"></output></label>
+        <label class="check"><input type="checkbox" id="leak"> Light leak</label>
+        <div class="date-row">
+          <label class="check"><input type="checkbox" id="stamp"> Date stamp</label>
+          <input type="date" id="date" aria-label="Date to stamp" max="9999-12-31" hidden>
+        </div>
+      </fieldset>
+    </div>
+
+    <footer>
+      <button type="button" class="shutter" id="save">Save print</button>
+      <button type="button" id="makeStory">Story</button>
+      <button type="button" id="toPrinter">Printer</button>
+    </footer>
+  </form>
+</main>
+
+<dialog id="camera" class="camera" aria-label="Camera">
+  <div class="dialog-bar">
+    <p class="display" id="cameraStatus" role="status"></p>
+    <button type="button" id="cameraClose">Close</button>
+  </div>
+  <div class="viewfinder">
+    <canvas id="cameraView" aria-label="Live camera"></canvas>
+    <video id="cameraVideo" muted playsinline aria-hidden="true" tabindex="-1"></video>
+    <div id="countdown" aria-live="assertive"></div>
+  </div>
+  <div id="takes" class="takes"></div>
+  <div class="camera-controls">
+    <fieldset class="timer" data-in="live">
+      <legend>Timer</legend>
+      <label class="tile"><input type="radio" name="timer" value="3" checked>3s</label>
+      <label class="tile"><input type="radio" name="timer" value="5">5s</label>
+      <label class="tile"><input type="radio" name="timer" value="10">10s</label>
+    </fieldset>
+    <label class="check" data-in="live"><input type="checkbox" id="mirror" checked> Mirror</label>
+    <button type="button" id="switchCamera" data-in="live" hidden>Switch camera</button>
+    <button type="button" class="shutter" id="cameraStart" data-in="starting live failed"><span data-in="starting live">Start</span><span data-in="failed">Try again</span></button>
+    <button type="button" id="cameraStop" data-in="shooting">Stop and choose</button>
+    <button type="button" id="retake" data-in="picking">Shoot again</button>
+    <button type="button" class="shutter" id="usePicks" data-in="picking">Use photos</button>
+  </div>
+  <div id="flash" aria-hidden="true"></div>
+</dialog>
+
+<dialog id="story" class="story" aria-labelledby="storyTitle">
+  <canvas id="storyPreview" role="img" aria-label="Story preview"></canvas>
+  <div class="story-side">
+    <div class="dialog-bar">
+      <h2 id="storyTitle">Story</h2>
+      <button type="button" id="storyClose">Close</button>
+    </div>
+    <p>Sized 9:16 for Stories, Reels and TikTok.</p>
+    <div class="backdrops" id="backdrops"></div>
+    <label class="check"><input type="checkbox" id="storyTilt" checked> Tilt the print</label>
+    <p class="error" id="storyError" role="alert"></p>
+    <div class="story-actions">
+      <button type="button" class="shutter" id="storyShare" hidden>Share</button>
+      <button type="button" class="shutter" id="storySave">Save story</button>
+    </div>
+  </div>
+</dialog>
+
+<img id="printImage" alt="">
+<script src="js/films.js"></script>
+<script src="js/frames.js"></script>
+<script src="js/app.js"></script>
+<script src="js/camera.js"></script>
+<script src="js/story.js"></script>
+</body>
+</html>
